@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OMAR Leaves - نظام إدارة الإجازات</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Cairo -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- jsPDF & AutoTable & html2canvas -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: #F8FAFC;
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        input::-webkit-outer-spin-button,
+        input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        /* Print Styles */
+        @media print {
+            body { background-color: white !important; }
+            .no-print { display: none !important; }
+            .print-only { display: block !important; }
+            @page {
+                size: A4;
+                margin: 0mm;
+            }
+            .page-break { page-break-after: always; }
+        }
+        .print-only { display: none; }
+
+        /* Report Styling */
+        #report-container {
+            width: 210mm; /* A4 Width */
+            padding: 15mm;
+            background: white;
+            margin: 0 auto;
+            position: relative;
+        }
+        .report-header {
+            border-bottom: 2px solid #334155;
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+        }
+        .report-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+        .report-table th, .report-table td {
+            border: 1px solid #e2e8f0;
+            padding: 8px;
+            text-align: right;
+        }
+        .report-table th {
+            background-color: #f8fafc;
+            color: #475569;
+        }
+    </style>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4F46E5',
+                        danger: '#E11D48',
+                    },
+                    borderRadius: {
+                        '3xl': '1.5rem',
+                        '4xl': '2rem',
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="text-slate-900 min-h-screen pb-20">
+
+    <!-- Main Title & Tabs -->
+    <div class="max-w-[1400px] mx-auto mt-12 px-4 flex flex-col md:flex-row items-center justify-between gap-6">
+        <div class="flex items-center gap-4">
+            <div class="bg-pink-500/10 p-3 rounded-2xl border border-pink-500/20">
+                <i data-lucide="calendar" class="w-8 h-8 text-pink-500"></i>
+            </div>
+            <div>
+                <h1 class="text-3xl font-bold text-slate-800">OMAR Leaves</h1>
+                <p class="text-slate-400 text-sm mt-1">إدارة الرصيد واستهلاك الأيام</p>
+            </div>
+        </div>
+
+        <div class="flex bg-slate-200/50 p-1 rounded-2xl border border-slate-100">
+            <button onclick="switchTab('balance')" id="tab-balance" class="tab-btn px-6 py-2.5 rounded-xl text-sm font-bold bg-white text-slate-800 shadow-md">رصيد الإجازات</button>
+            <button onclick="switchTab('history')" id="tab-history" class="tab-btn px-6 py-2.5 rounded-xl text-sm font-bold text-slate-500 hover:text-slate-800">سجل الإجازات بالتاريخ</button>
+            <button onclick="switchTab('employees')" id="tab-employees" class="tab-btn px-6 py-2.5 rounded-xl text-sm font-bold text-slate-500 hover:text-slate-800">قسم الموظفين</button>
+        </div>
+    </div>
+
+    <!-- Search & Actions Bar -->
+    <div class="max-w-[1400px] mx-auto mt-8 px-4 flex flex-wrap items-center gap-4 no-print">
+        <div class="relative flex-1 min-w-[280px]">
+            <i data-lucide="search" class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 w-4.5 h-4.5"></i>
+            <input type="text" id="search-input" oninput="handleSearch(this.value)" placeholder="بحث بالاسم أو الكود..." class="w-full bg-white border border-slate-200 rounded-2xl py-3.5 pr-12 pl-4 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all">
+        </div>
+
+        <div class="flex items-center gap-3">
+            <button id="add-btn" onclick="openAddModal()" class="bg-danger text-white px-8 py-3.5 rounded-2xl flex items-center gap-2 font-bold hover:shadow-lg hover:shadow-red-500/20 transition-all">
+                <i data-lucide="plus" class="w-5 h-5"></i>
+                <span id="add-btn-text">إضافة سجل</span>
+            </button>
+            <button onclick="handleGeneralPrint()" class="bg-indigo-600 text-white px-8 py-3.5 rounded-2xl flex items-center gap-2 font-bold hover:shadow-lg hover:shadow-indigo-500/20 transition-all">
+                <i data-lucide="printer" class="w-5 h-5"></i>
+                <span>طباعة الجدول</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Data Tables Container -->
+    <div class="max-w-[1400px] mx-auto mt-6 px-4">
+        <div class="bg-white rounded-[32px] border border-slate-100 shadow-xl overflow-hidden min-h-[400px]">
+            <div id="table-content">
+                <!-- Content will be rendered here by JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Modals -->
+    <!-- Add/Edit Leave Modal -->
+    <div id="leave-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+        <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeLeaveModal()"></div>
+        <div class="relative bg-white w-full max-w-xl rounded-[2.5rem] shadow-2xl p-8 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-8">
+                <h3 id="leave-modal-title" class="text-2xl font-bold text-slate-800">إضافة طلب إجازة</h3>
+                <button onclick="closeLeaveModal()" class="p-2 hover:bg-slate-100 rounded-full"><i data-lucide="x"></i></button>
+            </div>
+            <form id="leave-form" onsubmit="handleLeaveSubmit(event)" class="space-y-6 text-right">
+                <input type="hidden" id="leave-edit-id">
+                <div class="space-y-1.5">
+                    <label class="text-sm font-bold text-slate-600 px-1">الموظف</label>
+                    <select id="leave-emp-id" required class="w-full border-slate-200 border-2 rounded-2xl p-3.5 focus:border-indigo-500 outline-none bg-slate-50/50">
+                        <option value="">-- اختر موظف --</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-1.5">
+                        <label class="text-sm font-bold text-slate-600 px-1">من تاريخ</label>
+                        <input type="date" id="leave-from" required class="w-full border-slate-200 border-2 rounded-2xl p-3.5 focus:border-indigo-500 outline-none">
+                    </div>
+                    <div class="space-y-1.5">
+                        <label class="text-sm font-bold text-slate-600 px-1">إلى تاريخ</label>
+                        <input type="date" id="leave-to" required class="w-full border-slate-200 border-2 rounded-2xl p-3.5 focus:border-indigo-500 outline-none">
+                    </div>
+                </div>
+                <div class="space-y-1.5">
+                    <label class="text-sm font-bold text-slate-600 px-1">نوع الإجازة / الغياب</label>
+                    <div class="grid grid-cols-2 gap-2" id="leave-type-group">
+                        <button type="button" data-type="Annual" class="leave-type-btn py-3 rounded-2xl text-xs font-bold transition-all border-2 bg-indigo-500 border-indigo-500 text-white">سنوية</button>
+                        <button type="button" data-type="Sick" class="leave-type-btn py-3 rounded-2xl text-xs font-bold transition-all border-2 bg-white border-slate-100 text-slate-500">مرضية</button>
+                        <button type="button" data-type="Absence" class="leave-type-btn py-3 rounded-2xl text-xs font-bold transition-all border-2 bg-white border-slate-100 text-slate-500">غياب يدوي</button>
+                        <button type="button" data-type="Casual" class="leave-type-btn py-3 rounded-2xl text-xs font-bold transition-all border-2 bg-white border-slate-100 text-slate-500">اضطرارية</button>
+                    </div>
+                </div>
+                <div class="space-y-1.5">
+                    <label class="text-sm font-bold text-slate-600 px-1">ملاحظات</label>
+                    <textarea id="leave-notes" class="w-full border-slate-200 border-2 rounded-2xl p-3.5 focus:border-indigo-500 outline-none bg-slate-50/50 min-h-[100px]"></textarea>
+                </div>
+                <div class="flex gap-4">
+                    <button type="submit" class="flex-1 bg-danger text-white font-bold py-4 rounded-2xl shadow-lg">حفظ السجل</button>
+                    <button type="button" onclick="closeLeaveModal()" class="flex-1 bg-slate-100 text-slate-600 font-bold py-4 rounded-2xl">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Employee Modal -->
+    <div id="emp-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+        <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeEmpModal()"></div>
+        <div class="relative bg-white w-full max-w-xl rounded-[2.5rem] shadow-2xl p-8">
+            <h3 id="emp-modal-title" class="text-2xl font-bold text-slate-800 mb-8">إضافة موظف جديد</h3>
+            <form onsubmit="handleEmpSubmit(event)" id="emp-form" class="space-y-6 text-right">
+                <input type="hidden" id="emp-edit-id">
+                <div class="space-y-1.5">
+                    <label class="text-sm font-bold text-slate-600 px-1">اسم الموظف</label>
+                    <input type="text" id="emp-name" required class="w-full border-slate-200 border-2 rounded-2xl p-3.5 focus:border-indigo-500 outline-none">
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-1.5">
+                        <label class="text-sm font-bold text-slate-600 px-1">كود الموظف</label>
+                        <input type="text" id="emp-code" required class="w-full border-slate-200 border-2 rounded-2xl p-3.5 focus:border-indigo-500 outline-none">
+                    </div>
+                    <div class="space-y-1.5">
+                        <label class="text-sm font-bold text-slate-600 px-1">الرصيد السنوي</label>
+                        <input type="number" id="emp-balance" value="21" required class="w-full border-slate-200 border-2 rounded-2xl p-3.5 focus:border-indigo-500 outline-none">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-1.5">
+                        <label class="text-sm font-bold text-slate-600 px-1">القسم</label>
+                        <input type="text" id="emp-dept" class="w-full border-slate-200 border-2 rounded-2xl p-3.5 focus:border-indigo-500 outline-none">
+                    </div>
+                    <div class="space-y-1.5">
+                        <label class="text-sm font-bold text-slate-600 px-1">تاريخ التعيين</label>
+                        <input type="date" id="emp-joined" class="w-full border-slate-200 border-2 rounded-2xl p-3.5 focus:border-indigo-500 outline-none">
+                    </div>
+                </div>
+                <div class="flex gap-4">
+                    <button type="submit" class="flex-1 bg-indigo-600 text-white font-bold py-4 rounded-2xl">حفظ البيانات</button>
+                    <button type="button" onclick="closeEmpModal()" class="flex-1 bg-slate-100 text-slate-600 font-bold py-4 rounded-2xl">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div id="delete-modal" class="fixed inset-0 z-[60] flex items-center justify-center p-4 hidden no-print">
+        <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onclick="closeDeleteModal()"></div>
+        <div class="relative bg-white w-full max-w-sm rounded-[2rem] shadow-2xl p-8 text-center">
+            <div class="w-20 h-20 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-6 border-4 border-white shadow-inner">
+                <i data-lucide="trash-2" class="w-10 h-10"></i>
+            </div>
+            <h3 class="text-xl font-bold text-slate-800 mb-2">تأكيد المسح</h3>
+            <p class="text-slate-500 mb-8">هل أنت متأكد من المسح؟ ستفقد البيانات نهائياً.</p>
+            <div class="flex gap-3">
+                <button onclick="confirmDelete()" class="flex-1 bg-red-500 text-white font-bold py-3.5 rounded-2xl">نعم، مسح</button>
+                <button onclick="closeDeleteModal()" class="flex-1 bg-slate-100 text-slate-600 font-bold py-3.5 rounded-2xl">إلغاء</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden Report Template -->
+    <div id="print-area" class="print-only">
+        <!-- Content will be injected here during print -->
+    </div>
+
+    <script>
+        // --- State Management ---
+        let employees = JSON.parse(localStorage.getItem('ems_employees')) || [
+            { id: '1', name: 'أحمد محمد', code: 'EMP1000', department: 'التقنية', joinDate: '2023-01-01', annualBalance: 21, remainingBalance: 21, monthlyUsage: {1:0,2:0,3:0,4:0,5:0,6:0,7:0,8:0,9:0,10:0,11:0,12:0} },
+            { id: '2', name: 'سارة محمود', code: 'EMP1001', department: 'الإدارة', joinDate: '2023-05-15', annualBalance: 21, remainingBalance: 21, monthlyUsage: {1:0,2:0,3:0,4:0,5:0,6:0,7:0,8:0,9:0,10:0,11:0,12:0} }
+        ];
+        let leaves = JSON.parse(localStorage.getItem('ems_leaves')) || [];
+        let activeTab = 'balance';
+        let searchTerm = '';
+        let selectedLeaveType = 'Annual';
+        let deleteContext = { id: null, type: null };
+
+        const monthsNames = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+
+        // --- Core Functions ---
+        function saveToStorage() {
+            localStorage.setItem('ems_employees', JSON.stringify(employees));
+            localStorage.setItem('ems_leaves', JSON.stringify(leaves));
+        }
+
+        function calculateBalance(emp) {
+            const usage = Object.values(emp.monthlyUsage).reduce((a, b) => a + (parseFloat(b) || 0), 0);
+            return Math.max(0, emp.annualBalance - usage);
+        }
+
+        function renderApp() {
+            const container = document.getElementById('table-content');
+            container.innerHTML = '';
+
+            const filteredEmps = employees.filter(e => e.name.includes(searchTerm) || e.code.includes(searchTerm));
+            const filteredLeaves = leaves.filter(l => {
+                const emp = employees.find(e => e.id === l.employeeId);
+                return emp?.name.includes(searchTerm) || emp?.code.includes(searchTerm);
+            });
+
+            if (activeTab === 'balance') {
+                let html = `<table class="w-full text-right" dir="rtl">
+                    <thead class="bg-slate-50/50"><tr>
+                        <th class="px-4 py-4 text-slate-500 font-bold text-xs">الموظف</th>
+                        <th class="px-4 py-4 text-slate-500 font-bold text-xs text-center border-l whitespace-nowrap">الرصيد</th>`;
+                monthsNames.forEach(m => html += `<th class="px-2 py-4 text-slate-500 font-bold text-[10px] text-center">${m}</th>`);
+                html += `<th class="px-4 py-4 text-slate-500 font-bold text-xs text-center border-r">المتبقي</th>
+                        <th class="px-4 py-4 text-slate-500 font-bold text-xs text-center">عرض</th>
+                    </tr></thead><tbody class="divide-y divide-slate-50">`;
+                
+                filteredEmps.forEach(emp => {
+                    html += `<tr class="hover:bg-slate-50/50 transition-colors">
+                        <td class="px-4 py-4"><div class="font-bold text-slate-800">${emp.name}</div><div class="text-[10px] text-slate-400 uppercase">${emp.code}</div></td>
+                        <td class="px-4 py-4 text-center border-l bg-slate-50/20"><span class="px-3 py-1 bg-slate-100 rounded-lg font-bold text-xs border">${emp.annualBalance}</span></td>`;
+                    
+                    for (let m = 1; m <= 12; m++) {
+                        const val = emp.monthlyUsage[m] || 0;
+                        html += `<td class="p-0 text-center">
+                            <input type="number" step="0.5" value="${val || ''}" onchange="updateManualUsage('${emp.id}', ${m}, this.value)" placeholder="-" class="w-12 h-10 text-center bg-transparent border-none text-xs font-bold text-slate-700 focus:bg-white outline-none">
+                        </td>`;
+                    }
+                    html += `<td class="px-4 py-4 text-center border-r"><span class="px-2 py-1 bg-green-50 text-green-600 rounded-lg font-bold text-xs border border-green-100">${calculateBalance(emp)}</span></td>
+                        <td class="px-4 py-4 text-center"><button onclick="exportEmpPDF('${emp.id}')" class="text-indigo-400 hover:text-indigo-600 transition-colors"><i data-lucide="printer" class="w-5 h-5 mx-auto"></i></button></td></tr>`;
+                });
+                html += `</tbody></table>`;
+                container.innerHTML = html;
+            } else if (activeTab === 'history') {
+                if (filteredLeaves.length === 0) {
+                    container.innerHTML = `<div class="flex flex-col items-center justify-center py-24 text-slate-300"><i data-lucide="calendar" class="w-16 h-16 mb-4"></i><p class="font-bold text-slate-400">لا توجد سجلات حالياً</p></div>`;
+                } else {
+                    let html = `<table class="w-full text-right" dir="rtl"><thead class="bg-slate-50"><tr>
+                        <th class="px-6 py-4 text-xs font-bold text-slate-500">الموظف</th>
+                        <th class="px-6 py-4 text-xs font-bold text-slate-500">من تاريخ</th>
+                        <th class="px-6 py-4 text-xs font-bold text-slate-500">إلى تاريخ</th>
+                        <th class="px-6 py-4 text-xs font-bold text-slate-500">النوع</th>
+                        <th class="px-6 py-4 text-xs font-bold text-slate-500">الأيام</th>
+                        <th class="px-6 py-4 text-xs font-bold text-slate-500 text-center">إجراءات</th>
+                    </tr></thead><tbody class="divide-y divide-slate-50">`;
+                    filteredLeaves.reverse().forEach(l => {
+                        const emp = employees.find(e => e.id === l.employeeId);
+                        const typeMap = { Annual:'سنوية', Sick:'مرضية', Absence:'غياب يدوي', Casual:'اضطرارية' };
+                        const colorMap = { Annual:'bg-indigo-50 text-indigo-500', Sick:'bg-red-50 text-red-500', Absence:'bg-orange-50 text-orange-500', Casual:'bg-slate-100 text-slate-500' };
+                        html += `<tr>
+                            <td class="px-6 py-4 font-bold">${emp?.name || 'غير معروف'}</td>
+                            <td class="px-6 py-4 text-slate-500">${l.from}</td>
+                            <td class="px-6 py-4 text-slate-500">${l.to}</td>
+                            <td class="px-6 py-4"><span class="px-3 py-1 rounded-full text-[10px] font-bold ${colorMap[l.type]}">${typeMap[l.type]}</span></td>
+                            <td class="px-6 py-4 font-bold text-slate-700">${l.days} يوم</td>
+                            <td class="px-6 py-4 text-center">
+                                <div class="flex items-center justify-center gap-2">
+                                    <button onclick="editLeave('${l.id}')" class="p-1 px-2.5 bg-slate-100 rounded-lg hover:bg-slate-200"><i data-lucide="edit-3" class="w-4 h-4 text-indigo-500"></i></button>
+                                    <button onclick="requestDelete('${l.id}', 'leave')" class="p-1 px-2.5 bg-slate-100 rounded-lg hover:bg-slate-200"><i data-lucide="trash-2" class="w-4 h-4 text-red-500"></i></button>
+                                </div>
+                            </td>
+                        </tr>`;
+                    });
+                    html += `</tbody></table>`;
+                    container.innerHTML = html;
+                }
+            } else if (activeTab === 'employees') {
+                let html = `<table class="w-full text-right" dir="rtl"><thead class="bg-slate-50"><tr>
+                    <th class="px-6 py-4 text-xs font-bold text-slate-500">الموظف</th>
+                    <th class="px-6 py-4 text-xs font-bold text-slate-500">القسم</th>
+                    <th class="px-6 py-4 text-xs font-bold text-slate-500">التعيين</th>
+                    <th class="px-6 py-4 text-xs font-bold text-slate-500 text-center">إجراءات</th>
+                </tr></thead><tbody class="divide-y divide-slate-50">`;
+                filteredEmps.forEach(emp => {
+                    html += `<tr>
+                        <td class="px-6 py-4 font-bold">${emp.name} <div class="text-[10px] text-slate-400 font-mono">${emp.code}</div></td>
+                        <td class="px-6 py-4">${emp.department || 'عام'}</td>
+                        <td class="px-6 py-4 text-slate-400">${emp.joinDate || '-'}</td>
+                        <td class="px-6 py-4 text-center">
+                            <div class="flex items-center justify-center gap-2">
+                                <button onclick="editEmp('${emp.id}')" class="p-2 bg-indigo-50 text-indigo-600 rounded-xl hover:bg-indigo-100 transition-all font-bold text-xs">تعديل</button>
+                                <button onclick="requestDelete('${emp.id}', 'employee')" class="p-2 bg-red-50 text-red-500 rounded-xl hover:bg-red-100 transition-all font-bold text-xs">مسح</button>
+                            </div>
+                        </td>
+                    </tr>`;
+                });
+                html += `</tbody></table>`;
+                container.innerHTML = html;
+            }
+            lucide.createIcons();
+        }
+
+        // --- Interactions ---
+        function switchTab(tab) {
+            activeTab = tab;
+            document.querySelectorAll('.tab-btn').forEach(b => {
+                b.classList.remove('bg-white', 'text-slate-800', 'shadow-md');
+                b.classList.add('text-slate-500');
+            });
+            const activeB = document.getElementById('tab-' + tab);
+            activeB.classList.add('bg-white', 'text-slate-800', 'shadow-md');
+            activeB.classList.remove('text-slate-500');
+            
+            // UI Tweaks based on tab
+            const addBtn = document.getElementById('add-btn');
+            const addText = document.getElementById('add-btn-text');
+            if(tab === 'employees') {
+                addText.innerText = 'إضافة موظف';
+                addBtn.className = addBtn.className.replace('bg-danger shadow-red-500/20', 'bg-indigo-600 shadow-indigo-500/20');
+            } else {
+                addText.innerText = 'إضافة سجل';
+                addBtn.className = addBtn.className.replace('bg-indigo-600 shadow-indigo-500/20', 'bg-danger shadow-red-500/20');
+            }
+            renderApp();
+        }
+
+        function handleSearch(val) {
+            searchTerm = val;
+            renderApp();
+        }
+
+        function updateManualUsage(empId, month, val) {
+            const emp = employees.find(e => e.id === empId);
+            if (emp) {
+                emp.monthlyUsage[month] = parseFloat(val) || 0;
+                saveToStorage();
+                renderApp();
+            }
+        }
+
+        // --- Modals Logic ---
+        function openAddModal() {
+            if (activeTab === 'employees') {
+                document.getElementById('emp-modal-title').innerText = 'إضافة موظف جديد';
+                document.getElementById('emp-form').reset();
+                document.getElementById('emp-edit-id').value = '';
+                document.getElementById('emp-modal').classList.remove('hidden');
+            } else {
+                populateEmployeeSelect();
+                document.getElementById('leave-modal-title').innerText = 'إضافة طلب إجازة';
+                document.getElementById('leave-form').reset();
+                document.getElementById('leave-edit-id').value = '';
+                document.getElementById('leave-modal').classList.remove('hidden');
+                updateLeaveTypeSelection('Annual');
+            }
+        }
+
+        function closeLeaveModal() { document.getElementById('leave-modal').classList.add('hidden'); }
+        function closeEmpModal() { document.getElementById('emp-modal').classList.add('hidden'); }
+
+        function populateEmployeeSelect(selectedId = '') {
+            const select = document.getElementById('leave-emp-id');
+            select.innerHTML = '<option value="">-- اختر موظف --</option>' + 
+                employees.map(e => `<option value="${e.id}" ${e.id === selectedId ? 'selected' : ''}>${e.name} (${e.code})</option>`).join('');
+        }
+
+        function updateLeaveTypeSelection(type) {
+            selectedLeaveType = type;
+            document.querySelectorAll('.leave-type-btn').forEach(b => {
+                const btnType = b.getAttribute('data-type');
+                if (btnType === type) {
+                    b.classList.add('bg-indigo-500', 'border-indigo-500', 'text-white');
+                    b.classList.remove('bg-white', 'border-slate-100', 'text-slate-500');
+                } else {
+                    b.classList.remove('bg-indigo-500', 'border-indigo-500', 'text-white');
+                    b.classList.add('bg-white', 'border-slate-100', 'text-slate-500');
+                }
+            });
+        }
+
+        document.querySelectorAll('.leave-type-btn').forEach(b => {
+            b.onclick = () => updateLeaveTypeSelection(b.getAttribute('data-type'));
+        });
+
+        // --- Form Submits ---
+        function handleEmpSubmit(e) {
+            e.preventDefault();
+            const id = document.getElementById('emp-edit-id').value;
+            const data = {
+                name: document.getElementById('emp-name').value,
+                code: document.getElementById('emp-code').value,
+                department: document.getElementById('emp-dept').value,
+                joinDate: document.getElementById('emp-joined').value,
+                annualBalance: parseInt(document.getElementById('emp-balance').value) || 21
+            };
+
+            if (id) {
+                const idx = employees.findIndex(emp => emp.id === id);
+                employees[idx] = { ...employees[idx], ...data };
+            } else {
+                employees.push({
+                    id: Date.now().toString(),
+                    ...data,
+                    remainingBalance: data.annualBalance,
+                    monthlyUsage: {1:0,2:0,3:0,4:0,5:0,6:0,7:0,8:0,9:0,10:0,11:0,12:0}
+                });
+            }
+            saveToStorage();
+            closeEmpModal();
+            renderApp();
+        }
+
+        function handleLeaveSubmit(e) {
+            e.preventDefault();
+            const id = document.getElementById('leave-edit-id').value;
+            const empId = document.getElementById('leave-emp-id').value;
+            const from = document.getElementById('leave-from').value;
+            const to = document.getElementById('leave-to').value;
+            
+            const start = new Date(from);
+            const end = new Date(to);
+            const days = Math.ceil((end - start) / (1000 * 60 * 60 * 24)) + 1;
+            const month = start.getMonth() + 1;
+
+            const leaveData = {
+                id: id || Date.now().toString(),
+                employeeId: empId,
+                from, to, days,
+                type: selectedLeaveType,
+                notes: document.getElementById('leave-notes').value
+            };
+
+            // Update employee logic (adjusting monthly counts)
+            const emp = employees.find(e => e.id === empId);
+            if (emp) {
+                if (id) {
+                    const old = leaves.find(l => l.id === id);
+                    const oldMonth = new Date(old.from).getMonth() + 1;
+                    emp.monthlyUsage[oldMonth] = (emp.monthlyUsage[oldMonth] || 0) - old.days;
+                    const lIdx = leaves.findIndex(l => l.id === id);
+                    leaves[lIdx] = leaveData;
+                } else {
+                    leaves.push(leaveData);
+                }
+                emp.monthlyUsage[month] = (emp.monthlyUsage[month] || 0) + days;
+            }
+
+            saveToStorage();
+            closeLeaveModal();
+            renderApp();
+        }
+
+        // --- Edit / Delete ---
+        function editLeave(id) {
+            const l = leaves.find(x => x.id === id);
+            document.getElementById('leave-edit-id').value = l.id;
+            document.getElementById('leave-from').value = l.from;
+            document.getElementById('leave-to').value = l.to;
+            document.getElementById('leave-notes').value = l.notes;
+            populateEmployeeSelect(l.employeeId);
+            updateLeaveTypeSelection(l.type);
+            document.getElementById('leave-modal-title').innerText = 'تعديل السجل';
+            document.getElementById('leave-modal').classList.remove('hidden');
+        }
+
+        function editEmp(id) {
+            const e = employees.find(x => x.id === id);
+            document.getElementById('emp-edit-id').value = e.id;
+            document.getElementById('emp-name').value = e.name;
+            document.getElementById('emp-code').value = e.code;
+            document.getElementById('emp-dept').value = e.department || '';
+            document.getElementById('emp-joined').value = e.joinDate || '';
+            document.getElementById('emp-balance').value = e.annualBalance;
+            document.getElementById('emp-modal-title').innerText = 'تعديل بيانات الموظف';
+            document.getElementById('emp-modal').classList.remove('hidden');
+        }
+
+        function requestDelete(id, type) {
+            deleteContext = { id, type };
+            document.getElementById('delete-modal').classList.remove('hidden');
+        }
+
+        function closeDeleteModal() { document.getElementById('delete-modal').classList.add('hidden'); }
+
+        function confirmDelete() {
+            if (deleteContext.type === 'leave') {
+                const l = leaves.find(x => x.id === deleteContext.id);
+                const emp = employees.find(e => e.id === l.employeeId);
+                if (emp) {
+                    const month = new Date(l.from).getMonth() + 1;
+                    emp.monthlyUsage[month] = Math.max(0, emp.monthlyUsage[month] - l.days);
+                }
+                leaves = leaves.filter(x => x.id !== deleteContext.id);
+            } else {
+                employees = employees.filter(x => x.id !== deleteContext.id);
+                leaves = leaves.filter(l => l.employeeId !== deleteContext.id);
+            }
+            saveToStorage();
+            closeDeleteModal();
+            renderApp();
+        }
+
+        // --- Export PDF ---
+        async function exportEmpPDF(id) {
+            const emp = employees.find(e => e.id === id);
+            const empLeaves = leaves.filter(l => l.employeeId === id);
+            const printable = document.getElementById('print-area');
+            const typeMap = { Annual:'سنوية', Sick:'مرضية', Absence:'غياب', Casual:'اضطرارية' };
+            
+            // Show loading state or block UI if needed
+            printable.innerHTML = `
+                <div id="report-container" dir="rtl" style="font-family: 'Cairo', sans-serif;">
+                    <div class="report-header">
+                        <div>
+                            <h1 class="text-2xl font-bold text-slate-800">تقرير إجازات الموظف الرسمي</h1>
+                            <p class="text-slate-500">نظام الموارد البشرية المتكامل - سجل الإجازات والغياب</p>
+                        </div>
+                        <div class="text-left">
+                            <div class="text-sm font-bold text-slate-800">${new Date().toLocaleDateString('ar-EG')}</div>
+                            <div class="text-[10px] text-slate-400">تاريخ الطباعة</div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-4 mb-8">
+                        <div class="bg-slate-50 p-4 rounded-xl border">
+                            <div class="text-[9px] text-slate-400 mb-1">اسم الموظف</div>
+                            <div class="font-bold text-sm text-slate-800">${emp.name}</div>
+                        </div>
+                        <div class="bg-slate-50 p-4 rounded-xl border">
+                            <div class="text-[9px] text-slate-400 mb-1">الرقم الوظيفي</div>
+                            <div class="font-bold text-sm text-slate-800">${emp.code}</div>
+                        </div>
+                        <div class="bg-slate-50 p-4 rounded-xl border">
+                            <div class="text-[9px] text-slate-400 mb-1">القسم</div>
+                            <div class="font-bold text-sm text-slate-800">${emp.department || 'الإدارة العامة'}</div>
+                        </div>
+                    </div>
+
+                    <div class="flex gap-4 mb-8">
+                         <div class="flex-1 bg-white border-2 border-slate-100 p-5 rounded-2xl text-center">
+                            <div class="text-xs text-slate-400 mb-1">الرصيد السنوي المستحق</div>
+                            <div class="text-3xl font-black text-slate-800">${emp.annualBalance} <span class="text-xs font-normal">يوم</span></div>
+                        </div>
+                        <div class="flex-1 bg-indigo-600 p-5 rounded-2xl text-center shadow-lg">
+                            <div class="text-xs text-white/70 mb-1">الرصيد المتبقي الحر</div>
+                            <div class="text-3xl font-black text-white">${calculateBalance(emp)} <span class="text-xs font-normal">يوم</span></div>
+                        </div>
+                    </div>
+
+                    <h3 class="text-xs font-bold text-slate-800 mb-4 flex items-center gap-2 border-r-4 border-indigo-500 pr-3">
+                        تفاصيل سجل الإجازات والغيابات المسجلة
+                    </h3>
+                    <table class="report-table">
+                        <thead>
+                            <tr>
+                                <th>من تاريخ</th>
+                                <th>إلى تاريخ</th>
+                                <th>نوع الحالة</th>
+                                <th>الأيام</th>
+                                <th>ملاحظات إدارية</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${empLeaves.length > 0 ? empLeaves.map(l => `
+                                <tr>
+                                    <td>${l.from}</td>
+                                    <td>${l.to}</td>
+                                    <td>${typeMap[l.type]}</td>
+                                    <td class="font-bold text-indigo-600">${l.days}</td>
+                                    <td class="text-[10px] text-slate-500">${l.notes || 'لا يوجد'}</td>
+                                </tr>
+                            `).join('') : '<tr><td colspan="5" class="text-center py-10 text-slate-400">لا يوجد بيانات مسجلة لهذا الموظف</td></tr>'}
+                        </tbody>
+                    </table>
+
+                    <div class="mt-24 flex justify-between px-16">
+                        <div class="text-center">
+                            <div class="text-[10px] text-slate-400 mb-12 font-bold italic">توقيع الموظف</div>
+                            <div class="w-32 border-b border-slate-300"></div>
+                        </div>
+                        <div class="text-center">
+                            <div class="text-[10px] text-slate-400 mb-12 font-bold italic">اعتماد شؤون الموظفين</div>
+                            <div class="w-32 border-b border-slate-300"></div>
+                        </div>
+                        <div class="text-center">
+                            <div class="text-[10px] text-slate-400 mb-12 font-bold italic">ختم الشركة</div>
+                            <div class="w-24 h-24 border-2 border-dashed border-slate-200 rounded-full mx-auto opacity-30"></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            // Display offscreen to capture
+            printable.style.display = 'block';
+            printable.style.position = 'absolute';
+            printable.style.left = '-9999px';
+            printable.style.top = '0';
+
+            lucide.createIcons();
+
+            try {
+                const canvas = await html2canvas(document.querySelector("#report-container"), {
+                    scale: 3, // High quality
+                    useCORS: true,
+                    backgroundColor: '#ffffff'
+                });
+
+                const imgData = canvas.toDataURL('image/png');
+                const { jsPDF } = window.jspdf;
+                const pdf = new jsPDF('p', 'mm', 'a4');
+                const pdfWidth = pdf.internal.pageSize.getWidth();
+                const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+                
+                pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+                pdf.save(`تقرير_إجازات_${emp.name}.pdf`);
+            } catch (err) {
+                console.error("PDF Export Error:", err);
+                alert("حدث خطأ أثناء تصدير الملف، يرجى المحاولة مرة أخرى.");
+            } finally {
+                printable.style.display = 'none';
+            }
+        }
+
+        function handleGeneralPrint() {
+            // Setup general table for print
+            const printable = document.getElementById('print-area');
+            const tableHtml = document.getElementById('table-content').innerHTML;
+            const title = activeTab === 'balance' ? 'تقرير رصيد الإجازات السنوي' : 
+                          activeTab === 'history' ? 'سجل الإجازات العام' : 'قائمة الموظفين';
+
+            printable.innerHTML = `
+                <div id="report-container" dir="rtl">
+                    <div class="report-header">
+                        <div>
+                            <h1 class="text-2xl font-bold text-slate-800">${title}</h1>
+                            <p class="text-slate-500">مشاهدة عامة - ${new Date().getFullYear()}</p>
+                        </div>
+                        <div class="text-left text-sm font-bold">${new Date().toLocaleDateString('ar-EG')}</div>
+                    </div>
+                    <div class="general-print-table">
+                        ${tableHtml}
+                    </div>
+                </div>
+            `;
+            lucide.createIcons();
+            window.print();
+        }
+
+        // Init
+        window.onload = renderApp;
+    </script>
+</body>
+</html>
